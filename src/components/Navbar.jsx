@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext.jsx";
 import useVisitorCount from "../hooks/useVisitorCount.js";
@@ -16,9 +16,13 @@ const links = [
   ["/contact", "Contact"],
 ];
 
+const MOBILE_BREAKPOINT = 700;
+
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const headerRef = useRef(null);
   const { cartCount } = useCart();
   const { count: visitCount } = useVisitorCount();
   const location = useLocation();
@@ -30,10 +34,9 @@ export default function Navbar() {
   // Handle scroll to pin header
   useEffect(() => {
     const handleScroll = () => {
-      const header = document.querySelector('.site-header');
-      if (!header) return;
+      if (!headerRef.current) return;
 
-      const headerHeight = header.offsetHeight;
+      const headerHeight = headerRef.current.offsetHeight;
       const shouldPin = window.scrollY > headerHeight;
 
       if (shouldPin !== isScrolled) {
@@ -41,12 +44,23 @@ export default function Navbar() {
       }
     };
 
+    // Check viewport size
+    const checkViewport = () => {
+      setIsMobileViewport(window.innerWidth <= MOBILE_BREAKPOINT);
+    };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', checkViewport);
+    };
   }, [isScrolled]);
 
   return (
-    <header className={`site-header${location.pathname === "/" ? " site-header-home" : ""}${isScrolled ? " is-pinned" : ""}`}>
+    <header ref={headerRef} className={`site-header${location.pathname === "/" ? " site-header-home" : ""}${isScrolled ? " is-pinned" : ""}${isMobileViewport ? " site-header-mobile-pinned" : ""}`}>
       <div className="header-inner">
         <Link className="wordmark" to="/" aria-label="Alberto Watch Company home">
           <span className="wordmark-name">ALBERTO</span>
