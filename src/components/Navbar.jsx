@@ -2,6 +2,9 @@
 import { useEffect, useState } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { useCart } from "../context/CartContext.jsx";
+import useVisitorCount from "../hooks/useVisitorCount.js";
+
+
 
 const links = [
   ["/collections", "Collections"],
@@ -17,6 +20,7 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const { cartCount } = useCart();
+  const { count: visitCount } = useVisitorCount();
   const location = useLocation();
 
   useEffect(() => {
@@ -47,6 +51,9 @@ export default function Navbar() {
         <Link className="wordmark" to="/" aria-label="Alberto Watch Company home">
           <span className="wordmark-name">ALBERTO</span>
           <span className="wordmark-subtitle">WATCH COMPANY</span>
+          <span className="nav-visit-count" aria-label="Visitor count">
+            <span className="visit-count-number">{visitCount || 0}</span> visits
+          </span>
         </Link>
 
         <button

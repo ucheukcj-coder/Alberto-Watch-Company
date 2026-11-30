@@ -32,7 +32,6 @@ export default function StoreLocator() {
         {/* Map Section */}
         <div className="store-map">
           <iframe
-          style={{ width: '100%', height: '400px', border: 0 }}
             src="https://maps.google.com/maps?q=789%20Madison%20Avenue,%20New%20York&t=&z=15&ie=UTF8&iwloc=&output=embed"
             title="Alberto Watch Company store location"
             loading="lazy"
@@ -81,6 +80,15 @@ export default function StoreLocator() {
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Additional Locations */}
+        <div className="additional-locations">
+          <h3>Other locations coming soon</h3>
+          <p className="section-description">
+            We're expanding our presence. Sign up for updates on new showroom openings.
+          </p>
+          <Link className="button button-gold" to="/contact">Get Notified</Link>
         </div>
       </div>
     </section>
