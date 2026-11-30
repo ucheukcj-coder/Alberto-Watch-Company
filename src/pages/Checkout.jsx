@@ -1,12 +1,20 @@
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import SectionIntro from "../components/SectionIntro.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import formatPrice from "../utils/formatPrice.js";
 
 export default function Checkout() {
-  const { cart, subtotal, clearCart } = useCart();
+  const {
+    selectedItems,
+    selectedSubtotal,
+    selectedCount,
+    clearCart
+  } = useCart();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const fromCart = searchParams.get('from') === 'cart';
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [customer, setCustomer] = useState({
     name: "",
@@ -27,7 +35,7 @@ export default function Checkout() {
   function handleSubmit(event) {
     event.preventDefault();
 
-    if (cart.length === 0) return;
+    if (selectedItems.length === 0) return;
 
     clearCart();
     setOrderPlaced(true);
@@ -53,6 +61,8 @@ export default function Checkout() {
     );
   }
 
+  const hasSelection = selectedCount > 0;
+
   return (
     <section className="page-section checkout-section">
       <div className="content-width">
@@ -61,11 +71,11 @@ export default function Checkout() {
           title="Complete your selection."
         />
 
-        {cart.length === 0 ? (
+        {!hasSelection ? (
           <div className="cart-empty">
-            <p>Your shopping bag is empty. Add a watch before checking out.</p>
-            <Link className="button button-gold" to="/collections">
-              Explore Collections
+            <p>{fromCart ? 'No items selected for checkout.' : 'Your shopping bag is empty. Add a watch before checking out.'}</p>
+            <Link className="button button-gold" to="/cart">
+              {fromCart ? 'Go back and select items' : 'Explore Collections'}
             </Link>
           </div>
         ) : (
@@ -133,7 +143,7 @@ export default function Checkout() {
             <aside className="checkout-summary">
               <h2>Your order</h2>
 
-              {cart.map((item) => (
+              {selectedItems.map((item) => (
                 <div className="checkout-summary-item" key={item.id}>
                   <img src={item.image} alt={item.alt} />
 
@@ -149,8 +159,8 @@ export default function Checkout() {
               ))}
 
               <div className="cart-summary-line checkout-total">
-                <span>Subtotal</span>
-                <strong>{formatPrice(subtotal)}</strong>
+                <span>Subtotal ({selectedCount} item{selectedCount === 1 ? '' : 's'})</span>
+                <strong>{formatPrice(selectedSubtotal)}</strong>
               </div>
             </aside>
           </div>

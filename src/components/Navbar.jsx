@@ -57,7 +57,7 @@ export default function Navbar() {
         </Link>
 
         <button
-          className="menu-toggle"
+          className={`menu-toggle${menuOpen ? " is-open" : ""}`}
           type="button"
           aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
           aria-expanded={menuOpen}

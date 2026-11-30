@@ -1,5 +1,5 @@
 
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import SectionIntro from "../components/SectionIntro.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import formatPrice from "../utils/formatPrice.js";
@@ -9,9 +9,27 @@ export default function Cart() {
     cart,
     cartCount,
     subtotal,
+    selectedIds,
+    selectedCount,
+    selectedSubtotal,
+    allSelected,
     removeFromCart,
     updateQuantity,
+    toggleSelect,
+    selectAll,
+    deselectAll,
   } = useCart();
+  const navigate = useNavigate();
+
+  const hasSelection = selectedCount > 0;
+
+  function handleCheckout(event) {
+    if (!hasSelection) {
+      event.preventDefault();
+      return;
+    }
+    navigate('/checkout?from=cart');
+  }
 
   return (
     <section className="page-section cart-section">
@@ -30,82 +48,118 @@ export default function Cart() {
           </div>
         ) : (
           <>
-            <p className="cart-item-count">
-              {cartCount} item{cartCount === 1 ? "" : "s"} in your bag
-            </p>
+            <div className="cart-header">
+              <label className="cart-select-all">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={allSelected ? deselectAll : selectAll}
+                />
+                <span>Select all</span>
+              </label>
+              <p className="cart-item-count">
+                {selectedCount} of {cartCount} item{cartCount === 1 ? "" : "s"} selected
+              </p>
+            </div>
 
             <div className="cart-layout">
               <div className="cart-items">
-                {cart.map((item) => (
-                  <article className="cart-item" key={item.id}>
-                    <img src={item.image} alt={item.alt} />
+                {cart.map((item) => {
+                  const isSelected = selectedIds.includes(item.id);
+                  return (
+                    <article className={`cart-item${isSelected ? ' selected' : ''}`} key={item.id}>
+                      <label className="cart-item-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelect(item.id)}
+                        />
+                        <span className="checkmark"></span>
+                      </label>
 
-                    <div className="cart-item-details">
-                      <p className="product-brand">{item.brand}</p>
-                      <h3>{item.model}</h3>
-                      <p>{formatPrice(item.price)}</p>
+                      <img src={item.image} alt={item.alt} />
 
-                      <div className="cart-quantity">
+                      <div className="cart-item-details">
+                        <p className="product-brand">{item.brand}</p>
+                        <h3>{item.model}</h3>
+                        <p>{formatPrice(item.price)}</p>
+
+                        <div className="cart-quantity">
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity of ${item.model}`}
+                            onClick={() =>
+                              updateQuantity(item.id, item.quantity - 1)
+                            }
+                          >
+                            −
+                          </button>
+
+                          <span>{item.quantity}</span>
+
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity of ${item.model}`}
+                            onClick={() =>
+                              updateQuantity(item.id, item.quantity + 1)
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+
                         <button
+                          className="cart-remove"
                           type="button"
-                          aria-label={`Decrease quantity of ${item.model}`}
-                          onClick={() =>
-                            updateQuantity(item.id, item.quantity - 1)
-                          }
+                          onClick={() => removeFromCart(item.id)}
                         >
-                          −
-                        </button>
-
-                        <span>{item.quantity}</span>
-
-                        <button
-                          type="button"
-                          aria-label={`Increase quantity of ${item.model}`}
-                          onClick={() =>
-                            updateQuantity(item.id, item.quantity + 1)
-                          }
-                        >
-                          +
+                          Remove
                         </button>
                       </div>
 
-                      <button
-                        className="cart-remove"
-                        type="button"
-                        onClick={() => removeFromCart(item.id)}
-                      >
-                        Remove
-                      </button>
-                    </div>
-
-                    <p className="cart-item-total">
-                      {formatPrice(item.price * item.quantity)}
-                    </p>
-                  </article>
-                ))}
+                      <p className="cart-item-total">
+                        {formatPrice(item.price * item.quantity)}
+                      </p>
+                    </article>
+                  );
+                })}
               </div>
 
               <aside className="cart-summary">
                 <h2>Order summary</h2>
 
                 <div className="cart-summary-line">
-                  <span>Items</span>
-                  <span>{cartCount}</span>
+                  <span>Selected items</span>
+                  <span>{selectedCount} of {cartCount}</span>
                 </div>
 
                 <div className="cart-summary-line">
-                  <span>Subtotal</span>
-                  <strong>{formatPrice(subtotal)}</strong>
+                  <span>Selected subtotal</span>
+                  <strong>{formatPrice(selectedSubtotal)}</strong>
                 </div>
+
+                {selectedSubtotal !== subtotal && (
+                  <div className="cart-summary-line">
+                    <span>Bag total</span>
+                    <span>{formatPrice(subtotal)}</span>
+                  </div>
+                )}
 
                 <p className="cart-demo-note">
                   This is a demonstration catalogue. Final prices and availability
                   must be confirmed with the store.
                 </p>
 
-                <Link className="button button-gold cart-checkout-button" to="/checkout">
-                  Continue to Checkout
-                </Link>
+                <button
+                  className={`button button-gold cart-checkout-button${!hasSelection ? ' disabled' : ''}`}
+                  onClick={handleCheckout}
+                  disabled={!hasSelection}
+                  aria-disabled={!hasSelection}
+                >
+                  {hasSelection
+                    ? `Checkout (${formatPrice(selectedSubtotal)})`
+                    : 'Select items to checkout'}
+                </button>
 
                 <Link className="cart-continue-link" to="/collections">
                   Continue shopping
