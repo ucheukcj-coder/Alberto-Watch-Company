@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import SectionIntro from "../components/SectionIntro.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import formatPrice from "../utils/formatPrice.js";
@@ -12,7 +12,7 @@ export default function Checkout() {
     selectedCount,
     clearCart
   } = useCart();
-  const navigate = useNavigate();
+ 
   const [searchParams] = useSearchParams();
   const fromCart = searchParams.get('from') === 'cart';
   const [orderPlaced, setOrderPlaced] = useState(false);
