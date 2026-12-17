@@ -121,6 +121,15 @@ function parseCookies(request) {
   );
 }
 
+function sessionCookie(token, maxAge) {
+  const configuredSameSite = (process.env.COOKIE_SAME_SITE || "Lax").toLowerCase();
+  const sameSite = ["lax", "strict", "none"].includes(configuredSameSite)
+    ? configuredSameSite[0].toUpperCase() + configuredSameSite.slice(1)
+    : "Lax";
+  const secure = process.env.COOKIE_SECURE === "true" || sameSite === "None" ? "; Secure" : "";
+  return `store_session=${token}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${maxAge}${secure}`;
+}
+
 async function getAuthenticatedAccount(request) {
   const token = parseCookies(request).store_session;
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
@@ -143,11 +152,7 @@ async function createSession(account, response) {
     createdAt: new Date(),
   });
 
-  const secure = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
-  response.setHeader(
-    "Set-Cookie",
-    `store_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 24 * 60 * 60}${secure}`
-  );
+  response.setHeader("Set-Cookie", sessionCookie(token, 7 * 24 * 60 * 60));
 }
 
 function toPublicAccount(account) {
@@ -239,7 +244,7 @@ async function handleAccountRequest(request, response, pathname) {
     if (token && /^[a-f0-9]{64}$/.test(token)) {
       await sessionsCollection.deleteOne({ tokenHash: createHash("sha256").update(token).digest("hex") });
     }
-    response.setHeader("Set-Cookie", "store_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    response.setHeader("Set-Cookie", sessionCookie("", 0));
     return sendJson(response, 200, { ok: true });
   }
 
@@ -526,6 +531,28 @@ async function validateOrder(payload) {
 
 const server = createServer(async (request, response) => {
   try {
+    const origin = request.headers.origin;
+    const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    if (origin && allowedOrigins.includes(origin)) {
+      response.setHeader("Access-Control-Allow-Origin", origin);
+      response.setHeader("Access-Control-Allow-Credentials", "true");
+      response.setHeader("Vary", "Origin");
+    }
+
+    if (request.method === "OPTIONS") {
+      if (!origin || !allowedOrigins.includes(origin)) {
+        return sendJson(response, 403, { error: "Origin is not allowed." });
+      }
+      response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+      response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      response.writeHead(204);
+      return response.end();
+    }
+
     const pathname = new URL(request.url, "http://localhost").pathname;
     if (request.method === "GET" && pathname === "/api/health") {
       return sendJson(response, 200, { status: "ok" });

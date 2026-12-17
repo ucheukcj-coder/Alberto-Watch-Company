@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: Alberto-Watch-Company
+    runtime: node
+    region: oregon
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAME_SITE
+        value: None
+      - key: FIREBASE_PROJECT_ID
+        value: alberto-watch-company
+      - key: ALLOWED_ORIGINS
+        value: https://alberto-watch-frontend.onrender.com
+      - key: MONGODB_DB
+        value: alberto_watch_company
+      - key: MONGODB_URI
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: VERIFICATION_CODE_SECRET
+        generateValue: true
+
+  - type: web
+    name: alberto-watch-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build:render
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://alberto-watch-company.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

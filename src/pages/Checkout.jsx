@@ -5,6 +5,7 @@ import SectionIntro from "../components/SectionIntro.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import formatPrice from "../utils/formatPrice.js";
 import readApiJson from "../utils/readApiJson.js";
+import apiFetch from "../utils/apiFetch.js";
 
 export default function Checkout() {
   const {
@@ -45,7 +46,7 @@ export default function Checkout() {
     setSubmitError("");
 
     try {
-      const response = await fetch("/api/orders", {
+      const response = await apiFetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

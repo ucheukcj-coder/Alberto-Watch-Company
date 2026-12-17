@@ -1,5 +1,6 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import apiFetch from "../utils/apiFetch.js";
 
 const CartContext = createContext(null);
 const STORAGE_KEY = "alberto-shopping-cart";
@@ -61,7 +62,7 @@ export function CartProvider({ children }) {
 
     async function restoreCart() {
       try {
-        const response = await fetch(`/api/carts/${cartId}`);
+        const response = await apiFetch(`/api/carts/${cartId}`);
         if (response.ok && !hasLocalCart) {
           const result = await response.json();
           setCart(result.cart.items || []);
@@ -84,7 +85,7 @@ export function CartProvider({ children }) {
     if (!cartReady) return undefined;
 
     const timeoutId = setTimeout(() => {
-      fetch(`/api/carts/${cartId}`, {
+      apiFetch(`/api/carts/${cartId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

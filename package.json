@@ -8,6 +8,7 @@
     "server": "node server/server.js",
     "build": "vite build",
     "build:firebase": "vite build --base=/",
+    "build:render": "vite build --base=/",
     "preview": "vite preview",
     "lint": "eslint ."
   },

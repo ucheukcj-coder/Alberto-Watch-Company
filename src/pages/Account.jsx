@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import watches from "../data/watches.json";
 import readApiJson from "../utils/readApiJson.js";
 import { firebaseApp } from "../firebase.js";
+import apiFetch from "../utils/apiFetch.js";
 
 const accountImage = watches[0];
 
@@ -29,7 +30,7 @@ export default function Account() {
 
     async function checkSession() {
       try {
-        const response = await fetch("/api/auth/me");
+        const response = await apiFetch("/api/auth/me");
         if (response.ok) {
           const result = await readApiJson(response, "Account service is unavailable. The backend may not be deployed yet.");
           if (active) {
@@ -72,7 +73,7 @@ export default function Account() {
       const body = mode === "verify"
         ? { email: verificationEmail, code: verificationCode }
         : form;
-      const response = await fetch(`/api/auth/${endpoint}`, {
+      const response = await apiFetch(`/api/auth/${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -109,7 +110,7 @@ export default function Account() {
     setNotice("");
 
     try {
-      const response = await fetch("/api/auth/resend-code", {
+      const response = await apiFetch("/api/auth/resend-code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: verificationEmail }),
@@ -134,7 +135,7 @@ export default function Account() {
       const firebaseAuth = getAuth(firebaseApp);
       const credential = await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
       const idToken = await credential.user.getIdToken();
-      const response = await fetch("/api/auth/google", {
+      const response = await apiFetch("/api/auth/google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idToken }),
@@ -160,7 +161,7 @@ export default function Account() {
     setNotice("");
 
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
+      const response = await apiFetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("We could not sign you out. Please try again.");
       const { getAuth, signOut } = await import("firebase/auth");
       const firebaseAuth = getAuth(firebaseApp);
