@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import SectionIntro from "../components/SectionIntro.jsx";
 import { useCart } from "../context/CartContext.jsx";
 import formatPrice from "../utils/formatPrice.js";
+import readApiJson from "../utils/readApiJson.js";
 
 export default function Checkout() {
   const {
@@ -52,7 +53,7 @@ export default function Checkout() {
           items: selectedItems.map(({ id, quantity }) => ({ id, quantity })),
         }),
       });
-      const result = await response.json();
+      const result = await readApiJson(response, "Order service is unavailable. The backend may not be deployed yet.");
 
       if (!response.ok) {
         throw new Error(result.error || "We could not submit your order.");

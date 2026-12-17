@@ -17,6 +17,7 @@ import StoreLocator from "./pages/StoreLocator.jsx";
 import Support from "./pages/Support.jsx";
 import Technology from "./pages/Technology.jsx";
 import { useScrollReveal } from "./hooks/useScrollReveal.js";
+import readApiJson from "./utils/readApiJson.js";
 
 function RequireAuth({ children }) {
   const [authState, setAuthState] = useState("checking");
@@ -28,7 +29,7 @@ function RequireAuth({ children }) {
     async function checkSession() {
       try {
         const response = await fetch("/api/auth/me");
-        const result = await response.json();
+        const result = await readApiJson(response, "Account service is unavailable.");
         if (active) setAuthState(result.account ? "authenticated" : "signed-out");
       } catch {
         if (active) setAuthState("signed-out");

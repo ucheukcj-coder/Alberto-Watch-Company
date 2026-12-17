@@ -3,13 +3,18 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import {
   createHash,
+  createHmac,
   randomBytes,
+  randomInt,
   randomUUID,
   scrypt as scryptCallback,
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { MongoClient } from "mongodb";
+import nodemailer from "nodemailer";
 
 const port = Number(process.env.PORT) || 3001;
 const catalogFile = new URL("../src/data/watches.json", import.meta.url);
@@ -44,15 +49,47 @@ const database = mongoClient.db(process.env.MONGODB_DB || "alberto_watch_company
 const productsCollection = database.collection("products");
 const accountsCollection = database.collection("accounts");
 const sessionsCollection = database.collection("sessions");
+const verificationCodesCollection = database.collection("emailVerificationCodes");
 const cartsCollection = database.collection("carts");
 const ordersCollection = database.collection("orders");
 const paymentsCollection = database.collection("payments");
 const scrypt = promisify(scryptCallback);
+const gmailTransport = process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD
+  ? nodemailer.createTransport({
+      service: "gmail",
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD.replace(/\s/g, ""),
+      },
+    })
+  : null;
+let firebaseAdminAuth;
+
+function getFirebaseAdminAuth() {
+  if (!firebaseAdminAuth) {
+    const adminApp = getApps().find((app) => app.name === "account-auth") || initializeApp(
+      { projectId: process.env.FIREBASE_PROJECT_ID || "alberto-watch-company" },
+      "account-auth"
+    );
+    firebaseAdminAuth = getAuth(adminApp);
+  }
+  return firebaseAdminAuth;
+}
+
+function hashVerificationCode(email, code) {
+  const secret = process.env.VERIFICATION_CODE_SECRET;
+  if (!secret || secret.length < 32) {
+    throw Object.assign(new Error("Email verification is not configured."), { status: 503 });
+  }
+  return createHmac("sha256", secret).update(`${email}:${code}`).digest("hex");
+}
 
 await productsCollection.createIndex({ id: 1 }, { unique: true });
 await accountsCollection.createIndex({ email: 1 }, { unique: true });
 await sessionsCollection.createIndex({ tokenHash: 1 }, { unique: true });
 await sessionsCollection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+await verificationCodesCollection.createIndex({ email: 1 }, { unique: true });
+await verificationCodesCollection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 await cartsCollection.createIndex({ cartId: 1 }, { unique: true });
 await cartsCollection.createIndex({ accountId: 1 });
 await ordersCollection.createIndex({ id: 1 }, { unique: true });
@@ -118,6 +155,7 @@ function toPublicAccount(account) {
 }
 
 async function verifyPassword(password, storedHash) {
+  if (typeof storedHash !== "string") return false;
   const [saltHex, hashHex] = storedHash.split(":");
   if (!saltHex || !hashHex) return false;
 
@@ -143,6 +181,53 @@ async function readJsonBody(request) {
   }
 }
 
+async function issueVerificationCode(pendingAccount) {
+  if (!gmailTransport || !process.env.VERIFICATION_CODE_SECRET || process.env.VERIFICATION_CODE_SECRET.length < 32) {
+    return { status: 503, body: { error: "Email verification is not configured on the server." } };
+  }
+
+  const now = new Date();
+  const existing = await verificationCodesCollection.findOne({ email: pendingAccount.email });
+  if (existing && now.getTime() - existing.sentAt.getTime() < 60_000) {
+    return { status: 429, body: { error: "Wait a minute before requesting another code." } };
+  }
+
+  const code = String(randomInt(100_000, 1_000_000));
+  const codeHash = hashVerificationCode(pendingAccount.email, code);
+  const expiresAt = new Date(now.getTime() + 10 * 60_000);
+
+  await verificationCodesCollection.updateOne(
+    { email: pendingAccount.email },
+    {
+      $set: {
+        name: pendingAccount.name,
+        passwordHash: pendingAccount.passwordHash,
+        codeHash,
+        attempts: 0,
+        sentAt: now,
+        expiresAt,
+      },
+      $setOnInsert: { createdAt: now },
+    },
+    { upsert: true }
+  );
+
+  try {
+    await gmailTransport.sendMail({
+      from: `Alberto Watch Company <${process.env.GMAIL_USER}>`,
+      to: pendingAccount.email,
+      subject: "Your Alberto verification code",
+      text: `Your verification code is ${code}. It expires in 10 minutes.`,
+      html: `<p>Your Alberto Watch Company verification code is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:8px">${code}</p><p>This code expires in 10 minutes.</p>`,
+    });
+  } catch {
+    await verificationCodesCollection.deleteOne({ email: pendingAccount.email, codeHash });
+    return { status: 502, body: { error: "We could not send the verification email. Check the server Gmail configuration." } };
+  }
+
+  return { status: 202, body: { verificationRequired: true, email: pendingAccount.email } };
+}
+
 async function handleAccountRequest(request, response, pathname) {
   if (request.method === "GET" && pathname === "/api/auth/me") {
     const account = await getAuthenticatedAccount(request);
@@ -158,11 +243,109 @@ async function handleAccountRequest(request, response, pathname) {
     return sendJson(response, 200, { ok: true });
   }
 
-  if (request.method !== "POST" || !["/api/auth/register", "/api/auth/login"].includes(pathname)) {
+  if (request.method !== "POST") {
     return false;
   }
 
   const payload = await readJsonBody(request);
+
+  if (pathname === "/api/auth/google") {
+    if (typeof payload.idToken !== "string" || payload.idToken.length > 10_000) {
+      return sendJson(response, 400, { error: "A valid Google sign-in token is required." });
+    }
+
+    let decodedToken;
+    try {
+      decodedToken = await getFirebaseAdminAuth().verifyIdToken(payload.idToken);
+    } catch {
+      return sendJson(response, 401, { error: "Google sign-in could not be verified. Please try again." });
+    }
+
+    if (!decodedToken.email || decodedToken.email_verified !== true) {
+      return sendJson(response, 403, { error: "Use a Google account with a verified email address." });
+    }
+
+    const email = decodedToken.email.trim().toLowerCase();
+    const now = new Date();
+    let account = await accountsCollection.findOne({ email });
+    if (!account) {
+      const newAccount = {
+        name: decodedToken.name || email.split("@")[0],
+        email,
+        googleUid: decodedToken.uid,
+        emailVerifiedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const result = await accountsCollection.insertOne(newAccount);
+      account = { ...newAccount, _id: result.insertedId };
+    } else {
+      await accountsCollection.updateOne(
+        { _id: account._id },
+        { $set: { googleUid: decodedToken.uid, emailVerifiedAt: account.emailVerifiedAt || now, updatedAt: now } }
+      );
+      account = await accountsCollection.findOne({ _id: account._id });
+    }
+
+    await createSession(account, response);
+    return sendJson(response, 200, { account: toPublicAccount(account) });
+  }
+
+  if (pathname === "/api/auth/resend-code") {
+    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const pending = await verificationCodesCollection.findOne({ email, expiresAt: { $gt: new Date() } });
+    if (!pending) return sendJson(response, 404, { error: "No pending verification was found. Start account creation again." });
+    const result = await issueVerificationCode(pending);
+    return sendJson(response, result.status, result.body);
+  }
+
+  if (pathname === "/api/auth/verify-email") {
+    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const code = typeof payload.code === "string" ? payload.code.trim() : "";
+    const pending = await verificationCodesCollection.findOne({
+      email,
+      expiresAt: { $gt: new Date() },
+      attempts: { $lt: 5 },
+    });
+
+    if (!pending || !/^\d{6}$/.test(code)) {
+      return sendJson(response, 400, { error: "The code is invalid or expired. Request a new one and try again." });
+    }
+
+    const expected = Buffer.from(pending.codeHash, "hex");
+    const actual = Buffer.from(hashVerificationCode(email, code), "hex");
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      await verificationCodesCollection.updateOne({ _id: pending._id }, { $inc: { attempts: 1 } });
+      return sendJson(response, 400, { error: "The code is invalid or expired. Request a new one and try again." });
+    }
+
+    const now = new Date();
+    const account = {
+      name: pending.name,
+      email,
+      passwordHash: pending.passwordHash,
+      provider: "email",
+      emailVerifiedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      const result = await accountsCollection.insertOne(account);
+      account._id = result.insertedId;
+    } catch (error) {
+      if (error.code === 11000) return sendJson(response, 409, { error: "An account with this email already exists." });
+      throw error;
+    }
+
+    await verificationCodesCollection.deleteOne({ _id: pending._id });
+    await createSession(account, response);
+    return sendJson(response, 201, { account: toPublicAccount(account) });
+  }
+
+  if (!["/api/auth/register", "/api/auth/login"].includes(pathname)) {
+    return false;
+  }
+
   const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
   const password = payload.password;
 
@@ -176,31 +359,26 @@ async function handleAccountRequest(request, response, pathname) {
       return sendJson(response, 400, { error: "Name must be between 2 and 120 characters." });
     }
 
+    if (await accountsCollection.findOne({ email })) {
+      return sendJson(response, 409, { error: "An account with this email already exists." });
+    }
+
     const salt = randomBytes(16);
     const passwordHash = await scrypt(password, salt, 64);
-    const account = {
+    const result = await issueVerificationCode({
       name,
       email,
       passwordHash: `${salt.toString("hex")}:${passwordHash.toString("hex")}`,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    try {
-      const result = await accountsCollection.insertOne(account);
-      account._id = result.insertedId;
-    } catch (error) {
-      if (error.code === 11000) return sendJson(response, 409, { error: "An account with this email already exists." });
-      throw error;
-    }
-
-    await createSession(account, response);
-    return sendJson(response, 201, { account: toPublicAccount(account) });
+    });
+    return sendJson(response, result.status, result.body);
   }
 
   const account = await accountsCollection.findOne({ email });
   if (!account || !(await verifyPassword(password, account.passwordHash))) {
     return sendJson(response, 401, { error: "Email or password is incorrect." });
+  }
+  if (!account.emailVerifiedAt) {
+    return sendJson(response, 403, { error: "Verify your email address before signing in." });
   }
 
   await createSession(account, response);

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import watches from "../data/watches.json";
+import readApiJson from "../utils/readApiJson.js";
+import { firebaseApp } from "../firebase.js";
 
 const accountImage = watches[0];
 
@@ -19,6 +21,8 @@ export default function Account() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -27,7 +31,7 @@ export default function Account() {
       try {
         const response = await fetch("/api/auth/me");
         if (response.ok) {
-          const result = await response.json();
+          const result = await readApiJson(response, "Account service is unavailable. The backend may not be deployed yet.");
           if (active) {
             setAccount(result.account);
             if (result.account && returnTo) navigate(returnTo, { replace: true });
@@ -64,14 +68,27 @@ export default function Account() {
     setNotice("");
 
     try {
-      const response = await fetch(`/api/auth/${mode === "register" ? "register" : "login"}`, {
+      const endpoint = mode === "verify" ? "verify-email" : mode === "register" ? "register" : "login";
+      const body = mode === "verify"
+        ? { email: verificationEmail, code: verificationCode }
+        : form;
+      const response = await fetch(`/api/auth/${endpoint}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(body),
       });
-      const result = await response.json();
+      const result = await readApiJson(response, "Account service is unavailable. The backend may not be deployed yet.");
 
       if (!response.ok) throw new Error(result.error || "We could not sign you in.");
+      if (mode === "register") {
+        setVerificationEmail(result.email);
+        setVerificationCode("");
+        setForm({ name: "", email: result.email, password: "" });
+        setMode("verify");
+        setNotice(`We sent a six-digit code to ${result.email}.`);
+        return;
+      }
+
       setAccount(result.account);
       setForm({ name: "", email: "", password: "" });
       if (returnTo) {
@@ -86,6 +103,57 @@ export default function Account() {
     }
   }
 
+  async function handleResendCode() {
+    setIsSubmitting(true);
+    setError("");
+    setNotice("");
+
+    try {
+      const response = await fetch("/api/auth/resend-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: verificationEmail }),
+      });
+      const result = await readApiJson(response, "Account service is unavailable. The backend may not be deployed yet.");
+      if (!response.ok) throw new Error(result.error || "We could not resend the code.");
+      setNotice(`A new code was sent to ${result.email}.`);
+    } catch (requestError) {
+      setError(requestError.message || "We could not resend the code. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setIsSubmitting(true);
+    setError("");
+    setNotice("");
+
+    try {
+      const { getAuth, GoogleAuthProvider, signInWithPopup } = await import("firebase/auth");
+      const firebaseAuth = getAuth(firebaseApp);
+      const credential = await signInWithPopup(firebaseAuth, new GoogleAuthProvider());
+      const idToken = await credential.user.getIdToken();
+      const response = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      });
+      const result = await readApiJson(response, "Account service is unavailable. The backend may not be deployed yet.");
+      if (!response.ok) throw new Error(result.error || "Google sign-in failed.");
+
+      setAccount(result.account);
+      if (returnTo) navigate(returnTo, { replace: true });
+    } catch (requestError) {
+      const message = requestError.code === "auth/popup-closed-by-user"
+        ? "Google sign-in was cancelled."
+        : requestError.message || "Google sign-in is unavailable. Please try again.";
+      setError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   async function handleLogout() {
     setIsSubmitting(true);
     setError("");
@@ -94,6 +162,9 @@ export default function Account() {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("We could not sign you out. Please try again.");
+      const { getAuth, signOut } = await import("firebase/auth");
+      const firebaseAuth = getAuth(firebaseApp);
+      await signOut(firebaseAuth);
       setAccount(null);
       setMode("login");
       setNotice("You are signed out.");
@@ -136,35 +207,59 @@ export default function Account() {
           ) : (
             <>
               <p className="eyebrow">Member access</p>
-              <h2 id="account-title">{mode === "register" ? "Create your account." : "Welcome back."}</h2>
+              <h2 id="account-title">
+                {mode === "verify" ? "Verify your email." : mode === "register" ? "Create your account." : "Welcome back."}
+              </h2>
               <p className="account-intro">
-                {mode === "register"
-                  ? returningToCheckout ? "Create an account to continue with checkout." : "Keep your details close for a more personal visit."
-                  : returningToCheckout ? "Sign in to continue with checkout." : "Sign in to continue to your account."}
+                {mode === "verify"
+                  ? `Enter the six-digit code sent to ${verificationEmail}.`
+                  : mode === "register"
+                    ? returningToCheckout ? "Create an account to continue with checkout." : "Keep your details close for a more personal visit."
+                    : returningToCheckout ? "Sign in to continue with checkout." : "Sign in to continue to your account."}
               </p>
 
-              <div className="account-switch" role="tablist" aria-label="Account access">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "login"}
-                  className={mode === "login" ? "is-active" : ""}
-                  onClick={() => switchMode("login")}
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={mode === "register"}
-                  className={mode === "register" ? "is-active" : ""}
-                  onClick={() => switchMode("register")}
-                >
-                  Create account
-                </button>
-              </div>
+              {mode !== "verify" && (
+                <div className="account-switch" role="tablist" aria-label="Account access">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "login"}
+                    className={mode === "login" ? "is-active" : ""}
+                    onClick={() => switchMode("login")}
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "register"}
+                    className={mode === "register" ? "is-active" : ""}
+                    onClick={() => switchMode("register")}
+                  >
+                    Create account
+                  </button>
+                </div>
+              )}
 
               <form className="account-form" onSubmit={handleSubmit}>
+                {mode === "verify" ? (
+                  <>
+                    <label htmlFor="account-code">Verification code</label>
+                    <input
+                      id="account-code"
+                      name="code"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      value={verificationCode}
+                      onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                      required
+                    />
+                  </>
+                ) : (
+                  <>
                 {mode === "register" && (
                   <>
                     <label htmlFor="account-name">Full name</label>
@@ -205,16 +300,35 @@ export default function Account() {
                   maxLength={128}
                   required
                 />
+                  </>
+                )}
 
                 {error && <p className="account-message account-message-error" role="alert">{error}</p>}
                 {notice && <p className="account-message" role="status">{notice}</p>}
 
                 <button className="button button-gold" type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? "Please wait..." : mode === "register" ? "Create account" : "Sign in"}
+                  {isSubmitting ? "Please wait..." : mode === "verify" ? "Verify email" : mode === "register" ? "Send verification code" : "Sign in"}
                 </button>
               </form>
 
-              <p className="account-footnote">Your password is securely hashed before it is stored.</p>
+              {mode === "verify" ? (
+                <div className="account-verification-actions">
+                  <button className="account-logout" type="button" onClick={handleResendCode} disabled={isSubmitting}>
+                    Resend code
+                  </button>
+                  <button className="account-logout" type="button" onClick={() => switchMode("register")} disabled={isSubmitting}>
+                    Change email
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button className="account-google-button" type="button" onClick={handleGoogleSignIn} disabled={isSubmitting}>
+                    <span aria-hidden="true">G</span>
+                    Continue with Google
+                  </button>
+                  <p className="account-footnote">Your password is securely hashed before it is stored.</p>
+                </>
+              )}
             </>
           )}
         </div>
