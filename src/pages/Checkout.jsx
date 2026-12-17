@@ -16,6 +16,9 @@ export default function Checkout() {
   const [searchParams] = useSearchParams();
   const fromCart = searchParams.get('from') === 'cart';
   const [orderPlaced, setOrderPlaced] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [orderId, setOrderId] = useState("");
   const [customer, setCustomer] = useState({
     name: "",
     email: "",
@@ -32,13 +35,37 @@ export default function Checkout() {
     }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
-    if (selectedItems.length === 0) return;
+    if (selectedItems.length === 0 || isSubmitting) return;
 
-    clearCart();
-    setOrderPlaced(true);
+    setIsSubmitting(true);
+    setSubmitError("");
+
+    try {
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customer,
+          items: selectedItems.map(({ id, quantity }) => ({ id, quantity })),
+        }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "We could not submit your order.");
+      }
+
+      setOrderId(result.order.id);
+      clearCart();
+      setOrderPlaced(true);
+    } catch (error) {
+      setSubmitError(error.message || "The order service is unavailable. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   if (orderPlaced) {
@@ -49,8 +76,7 @@ export default function Checkout() {
             <p className="eyebrow">Alberto Watch Company</p>
             <h1>Thank you, {customer.name}.</h1>
             <p>
-              Your demonstration order has been completed successfully.
-              No payment was taken and no real order was placed.
+              Your demo order has been recorded as {orderId}. No payment was taken.
             </p>
             <Link className="button button-gold" to="/">
               Return Home
@@ -131,12 +157,13 @@ export default function Checkout() {
               />
 
               <p className="checkout-notice">
-                Demonstration only. Do not enter payment card details.
-                No payment will be processed.
+                Demonstration order only. No payment will be processed.
               </p>
 
-              <button className="button button-gold" type="submit">
-                Complete Demo Order
+              {submitError && <p role="alert">{submitError}</p>}
+
+              <button className="button button-gold" type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Submitting..." : "Complete Demo Order"}
               </button>
             </form>
 

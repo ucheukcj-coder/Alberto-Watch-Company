@@ -4,6 +4,20 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 const CartContext = createContext(null);
 const STORAGE_KEY = "alberto-shopping-cart";
 const SELECTED_KEY = "alberto-selected-items";
+const CART_ID_KEY = "alberto-cart-id";
+
+function getSavedCartId() {
+  try {
+    const savedId = localStorage.getItem(CART_ID_KEY);
+    if (savedId && /^[0-9a-f-]{36}$/i.test(savedId)) return savedId;
+
+    const cartId = crypto.randomUUID();
+    localStorage.setItem(CART_ID_KEY, cartId);
+    return cartId;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 function getSavedCart() {
   try {
@@ -25,6 +39,9 @@ function getSavedSelected() {
 
 export function CartProvider({ children }) {
   const [cart, setCart] = useState(getSavedCart);
+  const [cartId] = useState(getSavedCartId);
+  const [hasLocalCart] = useState(() => localStorage.getItem(STORAGE_KEY) !== null);
+  const [cartReady, setCartReady] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => {
     const saved = getSavedSelected();
     // Only keep IDs that exist in cart
@@ -38,6 +55,49 @@ export function CartProvider({ children }) {
   useEffect(() => {
     localStorage.setItem(SELECTED_KEY, JSON.stringify(selectedIds));
   }, [selectedIds]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreCart() {
+      try {
+        const response = await fetch(`/api/carts/${cartId}`);
+        if (response.ok && !hasLocalCart) {
+          const result = await response.json();
+          setCart(result.cart.items || []);
+          setSelectedIds(result.cart.selectedIds || []);
+        }
+      } catch {
+        // Keep the locally saved cart when the API is unavailable.
+      } finally {
+        if (active) setCartReady(true);
+      }
+    }
+
+    restoreCart();
+    return () => {
+      active = false;
+    };
+  }, [cartId, hasLocalCart]);
+
+  useEffect(() => {
+    if (!cartReady) return undefined;
+
+    const timeoutId = setTimeout(() => {
+      fetch(`/api/carts/${cartId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: cart.map(({ id, quantity }) => ({ id, quantity })),
+          selectedIds,
+        }),
+      }).catch(() => {
+        // Local storage remains the fallback if the API is unavailable.
+      });
+    }, 250);
+
+    return () => clearTimeout(timeoutId);
+  }, [cart, selectedIds, cartId, cartReady]);
 
   function addToCart(product) {
     setCart((currentCart) => {

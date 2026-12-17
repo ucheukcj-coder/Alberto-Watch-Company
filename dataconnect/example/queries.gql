@@ -1,0 +1,119 @@
+mutation CreateUser($email: String!, $fullName: String!, $shippingAddress: String!, $phoneNumber: String) @auth(level: USER) {
+  user_insert(data: { id_expr: "auth.uid", email: $email, fullName: $fullName, shippingAddress: $shippingAddress, phoneNumber: $phoneNumber })
+}
+
+mutation UpdateUser($fullName: String, $shippingAddress: String, $phoneNumber: String) @auth(level: USER) {
+  user_update(key: { id_expr: "auth.uid" }, data: { fullName: $fullName, shippingAddress: $shippingAddress, phoneNumber: $phoneNumber })
+}
+
+mutation DeleteUser @auth(level: USER) {
+  user_delete(key: { id_expr: "auth.uid" })
+}
+
+query GetUser @auth(level: USER) {
+  user(key: { id_expr: "auth.uid" }) { email fullName shippingAddress phoneNumber }
+}
+
+query ListUsers @auth(level: USER) {
+  users { email fullName }
+}
+
+mutation CreateWatch($brand: String!, $model: String!, $price: Float!, $condition: String!, $movementType: String!, $imageUrl: String!, $caseMaterial: String, $complication: String, $manufacturingYear: Int) @auth(level: PUBLIC, insecureReason: "Catalog data is public.") {
+  watch_insert(data: { brand: $brand, model: $model, price: $price, condition: $condition, movementType: $movementType, imageUrl: $imageUrl, caseMaterial: $caseMaterial, complication: $complication, manufacturingYear: $manufacturingYear })
+}
+
+mutation UpdateWatch($id: UUID!, $price: Float) @auth(level: PUBLIC, insecureReason: "Catalog update allowed.") {
+  watch_update(id: $id, data: { price: $price })
+}
+
+mutation DeleteWatch($id: UUID!) @auth(level: PUBLIC, insecureReason: "Catalog deletion allowed.") {
+  watch_delete(id: $id)
+}
+
+query GetWatch($id: UUID!) @auth(level: PUBLIC, insecureReason: "Catalog read is public.") {
+  watch(id: $id) { brand model price imageUrl }
+}
+
+query ListWatches @auth(level: PUBLIC, insecureReason: "Catalog read is public.") {
+  watches { brand model price }
+}
+
+mutation CreateOrder($status: String!, $totalAmount: Float!) @auth(level: USER) {
+  order_insert(data: { userId_expr: "auth.uid", status: $status, totalAmount: $totalAmount, createdAt_expr: "request.time" })
+}
+
+mutation UpdateOrder($id: UUID!, $status: String) @auth(level: USER) {
+  order_update(id: $id, data: { status: $status })
+}
+
+mutation DeleteOrder($id: UUID!) @auth(level: USER) {
+  order_delete(id: $id)
+}
+
+query GetOrder($id: UUID!) @auth(level: USER) {
+  order(id: $id) { status totalAmount createdAt }
+}
+
+query ListMyOrders @auth(level: USER) {
+  orders(where: { userId: { eq_expr: "auth.uid" } }) { status totalAmount }
+}
+
+mutation CreateOrderItem($orderId: UUID!, $watchId: UUID!, $priceAtPurchase: Float!) @auth(level: USER) {
+  orderItem_insert(data: { orderId: $orderId, watchId: $watchId, priceAtPurchase: $priceAtPurchase })
+}
+
+mutation UpdateOrderItem($id: UUID!, $price: Float!) @auth(level: USER) {
+  orderItem_update(id: $id, data: { priceAtPurchase: $price })
+}
+
+mutation DeleteOrderItem($id: UUID!) @auth(level: USER) {
+  orderItem_delete(id: $id)
+}
+
+query GetOrderItem($id: UUID!) @auth(level: USER) {
+  orderItem(id: $id) { priceAtPurchase watch { model } }
+}
+
+query ListOrderItems($orderId: UUID!) @auth(level: USER) {
+  orderItems(where: { orderId: { eq: $orderId } }) { priceAtPurchase watch { brand model } }
+}
+
+mutation CreateCollection($name: String, $description: String) @auth(level: USER) {
+  watchCollection_insert(data: { userId_expr: "auth.uid", name: $name, description: $description })
+}
+
+mutation UpdateCollection($id: UUID!, $name: String) @auth(level: USER) {
+  watchCollection_update(id: $id, data: { name: $name })
+}
+
+mutation DeleteCollection($id: UUID!) @auth(level: USER) {
+  watchCollection_delete(id: $id)
+}
+
+query GetCollection($id: UUID!) @auth(level: USER) {
+  watchCollection(id: $id) { name description }
+}
+
+query ListMyCollections @auth(level: USER) {
+  watchCollections(where: { userId: { eq_expr: "auth.uid" } }) { name }
+}
+
+mutation AddToCollection($collectionId: UUID!, $watchId: UUID!) @auth(level: USER) {
+  collectionItem_insert(data: { collectionId: $collectionId, watchId: $watchId, addedAt_expr: "request.time" })
+}
+
+mutation RemoveFromCollection($id: UUID!) @auth(level: USER) {
+  collectionItem_delete(id: $id)
+}
+
+mutation UpdateCollectionItem($id: UUID!, $addedAt: Timestamp!) @auth(level: USER) {
+  collectionItem_update(id: $id, data: { addedAt: $addedAt })
+}
+
+query GetCollectionItem($id: UUID!) @auth(level: USER) {
+  collectionItem(id: $id) { addedAt watch { model } }
+}
+
+query ListCollectionItems($collectionId: UUID!) @auth(level: USER) {
+  collectionItems(where: { collectionId: { eq: $collectionId } }) { watch { brand model } }
+}

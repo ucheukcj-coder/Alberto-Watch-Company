@@ -1,0 +1,45 @@
+type User @table {
+  email: String!
+  fullName: String!
+  shippingAddress: String!
+  phoneNumber: String
+}
+
+type Watch @table {
+  brand: String!
+  model: String!
+  price: Float!
+  condition: String!
+  movementType: String!
+  imageUrl: String!
+  caseMaterial: String
+  complication: String
+  manufacturingYear: Int
+}
+
+type Order @table {
+  user: User!
+  status: String!
+  totalAmount: Float!
+  createdAt: Timestamp!
+  trackingNumber: String
+  insuranceDocumentUrl: String
+}
+
+type OrderItem @table {
+  order: Order!
+  watch: Watch!
+  priceAtPurchase: Float!
+}
+
+type WatchCollection @table {
+  user: User!
+  name: String
+  description: String
+}
+
+type CollectionItem @table {
+  collection: WatchCollection!
+  watch: Watch!
+  addedAt: Timestamp
+}

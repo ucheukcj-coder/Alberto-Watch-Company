@@ -14,6 +14,7 @@ const links = [
   ["/store-locator", "Store Locator"],
   ["/support", "Support"],
   ["/contact", "Contact"],
+  ["/account", "Account"],
 ];
 
 const MOBILE_BREAKPOINT = 700;
